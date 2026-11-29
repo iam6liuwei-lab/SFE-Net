@@ -1,0 +1,70 @@
+import os
+import cv2
+import numpy as np
+from pathlib import Path
+from tqdm import tqdm
+
+
+def compute_and_save_fft(input_root, output_root):
+  """读取指定目录下的所有图像，计算其对数幅度频谱图，并保持原有目录结构保存。"""
+  input_path = Path(input_root)
+  output_path = Path(output_root)
+
+  # 支持的图像格式后缀
+  valid_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+
+  # 递归获取所有图片文件
+  image_files = [
+      p for p in input_path.glob("**/*") if p.suffix.lower() in valid_extensions
+  ]
+
+  print(f"开始处理目录: {input_root}，共发现 {len(image_files)} 张图片...")
+
+  for img_path in tqdm(image_files):
+    # 计算相对路径，以便在输出目录中复现相同的子文件夹结构
+    rel_path = img_path.relative_to(input_path)
+    out_img_path = output_path / rel_path
+
+    # 创建目标子目录
+    out_img_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. 读取图像（转为单通道灰度图进行FFT分析）
+    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+      print(f"警告: 无法读取图片，可能已损坏: {img_path}")
+      continue
+
+    # 2. 转换为浮点型以提高计算精度
+    img_float = np.float32(img)
+
+    # 3. 二维快速傅里叶变换 (2D FFT) 并将低频成分移至中心
+    fft_shifted = np.fft.fftshift(np.fft.fft2(img_float))
+
+    # 4. 计算对数幅度谱 (Log-magnitude spectrum)
+    # 使用 np.log1p (log(1 + |X|)) 来压缩高低频能量的巨大差距
+    magnitude_spectrum = np.log1p(np.abs(fft_shifted))
+
+    # 5. 归一化到 0 ~ 255 并转换为 uint8，方便保存为图像
+    magnitude_spectrum = cv2.normalize(
+        magnitude_spectrum, None, alpha=0, beta=255, norm_type=cv2.NORM_MINMAX
+    )
+    magnitude_spectrum = np.uint8(magnitude_spectrum)
+
+    # 6. 保存频域图
+    cv2.imwrite(str(out_img_path), magnitude_spectrum)
+
+  print(f"完成！频域谱已保存至: {output_root}\n")
+
+
+if __name__ == "__main__":
+  # 定义您的数据集路径
+  train_dir = "/Users/menghuan/Desktop/10.25环境损害图像数据集/train"
+  val_dir = "/Users/menghuan/Desktop/10.25环境损害图像数据集/val`".strip("`")
+
+  # 定义对应的频域输出路径
+  train_fft_dir = "/Users/menghuan/Desktop/10.25环境损害图像数据集/train_fft"
+  val_fft_dir = "/Users/menghuan/Desktop/10.25环境损害图像数据集/val_fft"
+
+  # 批量处理训练集和验证集
+  compute_and_save_fft(train_dir, train_fft_dir)
+  compute_and_save_fft(val_dir, val_fft_dir)
